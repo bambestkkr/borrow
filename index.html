@@ -1,0 +1,1392 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#4DB6AC" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <title>ระบบยืม-คืนของใช้ส่วนตัว | Kroo Ja @ Ae</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Prompt', 'sans-serif'] },
+          colors: {
+            mint: { 50: '#F2FBF9', 100: '#E0F2F1', 200: '#B2DFDB', 500: '#4DB6AC', 600: '#00897B', 700: '#00695C' },
+            peach: { 50: '#FFF9F2', 100: '#FFF3E0', 200: '#FFE0B2', 500: '#FFB74D', 600: '#FB8C00' },
+            lavender: { 50: '#FAF5FC', 100: '#F3E5F5', 200: '#E1BEE7', 500: '#9575CD', 600: '#7E57C2' }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body {
+      background: linear-gradient(135deg, #F2FBF9 0%, #FFF9F2 50%, #FAF5FC 100%);
+      min-height: 100vh;
+      -webkit-tap-highlight-color: transparent;
+      padding-bottom: 84px;
+    }
+    .glass-card {
+      background: rgba(255, 255, 255, 0.92);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 255, 255, 0.8);
+    }
+    .safe-bottom { padding-bottom: env(safe-area-inset-bottom, 12px); }
+  </style>
+</head>
+<body class="text-slate-700 antialiased selection:bg-mint-200">
+
+  <!-- ================= DEFAULT CONFIG (กำหนดค่าเริ่มต้นในโค้ดได้ทันที) ================= -->
+  <script>
+    const DEFAULT_CONFIG = {
+      WEB_APP_URL: '', // วาง Web App URL จาก Google Apps Script ที่นี่ (หรือตั้งค่าในหน้า Admin)
+      SHEET_ID: ''     // วาง Google Sheet ID ที่นี่ (หรือตั้งค่าในหน้า Admin)
+    };
+  </script>
+
+  <!-- ================= TOP HEADER (อัตลักษณ์ครูจ๊ะเอ๋ + สถานะสิทธิ์) ================= -->
+  <header class="sticky top-0 z-40 glass-card shadow-sm border-b border-mint-100">
+    <div class="max-w-3xl mx-auto px-4 py-2.5 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div id="brandLogoContainer" class="w-10 h-10 rounded-2xl bg-gradient-to-tr from-mint-500 via-lavender-500 to-peach-500 p-0.5 shadow-sm shrink-0">
+          <div class="w-full h-full bg-white rounded-[14px] flex flex-col items-center justify-center leading-none">
+            <span class="text-[9px] font-bold text-mint-600 tracking-tighter">Kroo</span>
+            <span class="text-[11px] font-extrabold bg-gradient-to-r from-mint-600 to-lavender-600 bg-clip-text text-transparent">Ja@Ae</span>
+          </div>
+        </div>
+        <div class="min-w-0">
+          <h1 id="headerAppTitle" class="text-sm sm:text-base font-bold text-slate-800 truncate">ระบบยืม-คืนของใช้ส่วนตัว</h1>
+          <p id="headerOwnerName" class="text-[11px] text-slate-500 truncate">ครูจ๊ะเอ๋ (Kroo Ja @ Ae)</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button onclick="fetchAllData(true)" title="ซิงก์ข้อมูลล่าสุด" class="p-2 rounded-xl bg-mint-50 text-mint-600 hover:bg-mint-100 active:scale-95 transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+        </button>
+        <button id="authBadgeBtn" onclick="openLoginModal()" class="px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 shadow-sm transition active:scale-95 bg-lavender-100 text-lavender-600 border border-lavender-200">
+          <span id="authRoleDot" class="w-2 h-2 rounded-full bg-slate-400"></span>
+          <span id="authRoleLabel">เข้าสู่ระบบ</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ================= CONNECTION BANNER ================= -->
+  <div id="setupBanner" class="hidden max-w-3xl mx-auto px-4 pt-3">
+    <div class="bg-peach-100 border border-peach-200 rounded-2xl p-3.5 flex items-center justify-between gap-3">
+      <div class="text-xs text-slate-700">
+        <p class="font-bold text-peach-600">⚠️ ยังไม่ได้เชื่อมต่อ Google Apps Script</p>
+        <p>กรุณาระบุ Web App URL เพื่อซิงก์ข้อมูลกับ Google Sheets และ Drive</p>
+      </div>
+      <button onclick="switchTab('admin')" class="px-3 py-1.5 bg-peach-500 text-white text-xs font-semibold rounded-xl shrink-0 shadow-sm">ตั้งค่าเลย</button>
+    </div>
+  </div>
+
+  <!-- ================= MAIN CONTAINER ================= -->
+  <main class="max-w-3xl mx-auto px-4 pt-4 space-y-4">
+
+    <!-- ==================== TAB 1: หน้าหลัก & สารสนเทศสาธารณะ ==================== -->
+    <section id="tab-home" class="space-y-4">
+      <div class="grid grid-cols-3 gap-2.5">
+        <div class="glass-card rounded-2xl p-3 border-b-4 border-mint-500 shadow-sm text-center">
+          <p class="text-[11px] font-medium text-slate-500">ว่างให้ยืม</p>
+          <p id="statAvailable" class="text-2xl font-bold text-mint-600 mt-0.5">0</p>
+        </div>
+        <div class="glass-card rounded-2xl p-3 border-b-4 border-peach-500 shadow-sm text-center">
+          <p class="text-[11px] font-medium text-slate-500">ถูกยืมอยู่</p>
+          <p id="statBorrowed" class="text-2xl font-bold text-peach-600 mt-0.5">0</p>
+        </div>
+        <div class="glass-card rounded-2xl p-3 border-b-4 border-lavender-500 shadow-sm text-center">
+          <p class="text-[11px] font-medium text-slate-500">ของทั้งหมด</p>
+          <p id="statTotal" class="text-2xl font-bold text-lavender-600 mt-0.5">0</p>
+        </div>
+      </div>
+
+      <div class="glass-card rounded-2xl p-4 shadow-sm border border-lavender-100">
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="text-sm font-bold text-lavender-600 flex items-center gap-1.5">
+            <span>📢</span> สารสนเทศและกติกาการยืม-คืน
+          </h2>
+          <span class="text-[10px] px-2 py-0.5 rounded-full bg-lavender-100 text-lavender-600 font-medium">สาธารณะ</span>
+        </div>
+        <div id="publicAnnouncementsList" class="space-y-2 text-xs text-slate-600">
+          <div class="p-2.5 rounded-xl bg-lavender-50/70 border border-lavender-100">
+            <p class="font-semibold text-slate-800">ยินดีต้อนรับสู่ระบบยืม-คืนของใช้ส่วนตัว</p>
+            <p class="text-slate-500 mt-0.5">ตรวจสอบสถานะของใช้ที่ว่างด้านล่าง หากต้องการยืมกรุณาเข้าสู่ระบบด้วยรหัสผู้ใช้งาน</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="glass-card rounded-2xl p-4 shadow-sm border border-peach-100">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-sm font-bold text-peach-600 flex items-center gap-1.5">
+            <span>⏳</span> รายการกำลังถูกยืม (ติดตามคืน)
+          </h2>
+          <span id="activeLoanBadge" class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-peach-100 text-peach-600">0 รายการ</span>
+        </div>
+        <div id="activeLoansContainer" class="space-y-2.5">
+          <p class="text-xs text-center text-slate-400 py-4">ไม่มีรายการค้างส่งในขณะนี้</p>
+        </div>
+      </div>
+
+      <div class="glass-card rounded-2xl p-4 shadow-sm border border-mint-100">
+        <div class="flex items-center justify-between gap-2 mb-3">
+          <h2 class="text-sm font-bold text-mint-700 flex items-center gap-1.5">
+            <span>🎒</span> สถานะของใช้ทั้งหมด
+          </h2>
+          <select id="homeFilterStatus" onchange="renderHomeItems()" class="text-xs bg-mint-50 border border-mint-200 rounded-xl px-2.5 py-1 text-slate-700 outline-none">
+            <option value="ALL">ทุกสถานะ</option>
+            <option value="ว่าง">เฉพาะที่ว่าง</option>
+            <option value="ถูกยืม">เฉพาะถูกยืม</option>
+          </select>
+        </div>
+        <div class="mb-3">
+          <input type="text" id="homeSearchInput" oninput="renderHomeItems()" placeholder="🔍 ค้นหาชื่อสิ่งของ หรือหมวดหมู่..." class="w-full text-xs bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 outline-none focus:border-mint-500">
+        </div>
+        <div id="homeItemsGrid" class="grid grid-cols-2 sm:grid-cols-3 gap-2.5"></div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: บันทึกยืม-คืน ==================== -->
+    <section id="tab-borrow" class="hidden space-y-4">
+      <div id="borrowLockedNotice" class="glass-card rounded-2xl p-6 text-center space-y-3 border border-lavender-200">
+        <div class="w-14 h-14 mx-auto rounded-full bg-lavender-100 text-lavender-600 flex items-center justify-center text-2xl">🔐</div>
+        <h2 class="text-base font-bold text-slate-800">กรุณายืนยันตัวตนก่อนทำรายการ</h2>
+        <p class="text-xs text-slate-500">เพื่อความปลอดภัยของทรัพย์สิน กรุณากรอกรหัสผ่านผู้ใช้งานหรือแอดมิน</p>
+        <button onclick="openLoginModal()" class="px-5 py-2.5 rounded-xl bg-gradient-to-r from-mint-500 to-lavender-500 text-white text-xs font-bold shadow-md">เข้าสู่ระบบเลย</button>
+      </div>
+
+      <div id="borrowFormWrapper" class="hidden space-y-4">
+        <div class="grid grid-cols-2 gap-2 p-1 bg-white rounded-2xl shadow-sm border border-slate-100">
+          <button id="modeBorrowBtn" onclick="setActionMode('borrow')" class="py-2.5 rounded-xl text-xs font-bold bg-mint-500 text-white shadow-sm transition">📤 บันทึกการยืม</button>
+          <button id="modeReturnBtn" onclick="setActionMode('return')" class="py-2.5 rounded-xl text-xs font-bold text-slate-500 hover:bg-slate-50 transition">📥 บันทึกการคืน</button>
+        </div>
+
+        <form id="borrowForm" onsubmit="submitBorrow(event)" class="glass-card rounded-2xl p-4 shadow-sm border border-mint-100 space-y-3.5">
+          <h3 class="text-sm font-bold text-mint-700">📤 แบบฟอร์มยืมของใช้ส่วนตัว</h3>
+
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">1. เลือกสิ่งของที่ต้องการยืม (เฉพาะที่ว่าง) *</label>
+            <select id="borrowItemId" required class="w-full text-sm bg-mint-50/50 border border-mint-200 rounded-xl px-3 py-2.5 outline-none focus:border-mint-500">
+              <option value="">-- เลือกสิ่งของ --</option>
+            </select>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">2. ค้นหารหัส/ชื่อผู้ยืม (ดึงอัตโนมัติ)</label>
+              <input type="text" id="borrowerLookup" list="borrowersDatalist" oninput="onBorrowerLookup(this.value)" placeholder="พิมพ์รหัส หรือชื่อเพื่อค้นหา..." class="w-full text-sm bg-white border border-slate-200 rounded-xl px-3 py-2 outline-none focus:border-mint-500">
+              <datalist id="borrowersDatalist"></datalist>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">รหัสผู้ยืม (ถ้ามี)</label>
+              <input type="text" id="borrowerIdInput" placeholder="เช่น รหัสนักเรียน / รหัสสมาชิก" class="w-full text-sm bg-white border border-slate-200 rounded-xl px-3 py-2 outline-none focus:border-mint-500">
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">3. ชื่อ - นามสกุลผู้ยืม *</label>
+              <input type="text" id="borrowerNameInput" required placeholder="ระบุชื่อผู้ยืม" class="w-full text-sm bg-white border border-slate-200 rounded-xl px-3 py-2 outline-none focus:border-mint-500">
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">เบอร์โทรติดต่อ (กดโทรติดตามได้)</label>
+              <input type="tel" id="borrowerPhoneInput" placeholder="08X-XXX-XXXX" class="w-full text-sm bg-white border border-slate-200 rounded-xl px-3 py-2 outline-none focus:border-mint-500">
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">4. กำหนดส่งคืน *</label>
+              <input type="date" id="borrowDueDateInput" required class="w-full text-sm bg-white border border-slate-200 rounded-xl px-3 py-2 outline-none focus:border-mint-500">
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">หมายเหตุ / วัตถุประสงค์</label>
+              <input type="text" id="borrowNoteInput" placeholder="เช่น ยืมใช้กิจกรรมช่วงบ่าย" class="w-full text-sm bg-white border border-slate-200 rounded-xl px-3 py-2 outline-none focus:border-mint-500">
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">5. ถ่ายรูปหลักฐานตอนรับของ (บันทึกลง Google Drive)</label>
+            <label class="flex flex-col items-center justify-center w-full h-32 border-2 border-dashed border-mint-300 rounded-2xl bg-mint-50/40 cursor-pointer hover:bg-mint-50 transition overflow-hidden relative">
+              <img id="borrowPhotoPreview" class="hidden w-full h-full object-cover" />
+              <div id="borrowPhotoPlaceholder" class="text-center p-3">
+                <span class="text-2xl">📸</span>
+                <p class="text-xs font-medium text-mint-700 mt-1">แตะเพื่อเปิดกล้องมือถือ / เลือกรูป</p>
+                <p class="text-[10px] text-slate-400">บีบอัดภาพอัตโนมัติ ประหยัดเน็ตมือถือ</p>
+              </div>
+              <input type="file" accept="image/*" capture="environment" onchange="handleImageCompress(this, 'borrowPhotoPreview', 'borrowPhotoPlaceholder', 'borrowPhotoData')" class="hidden" />
+            </label>
+            <input type="hidden" id="borrowPhotoData" />
+          </div>
+
+          <button type="submit" class="w-full py-3 rounded-2xl bg-gradient-to-r from-mint-500 to-mint-600 text-white font-bold text-sm shadow-md active:scale-[0.99] transition">
+            ✅ ยืนยันบันทึกการยืม
+          </button>
+        </form>
+
+        <form id="returnForm" onsubmit="submitReturn(event)" class="hidden glass-card rounded-2xl p-4 shadow-sm border border-peach-200 space-y-3.5">
+          <h3 class="text-sm font-bold text-peach-600">📥 แบบฟอร์มรับคืนของใช้</h3>
+
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">1. เลือกรายการที่กำลังถูกยืม *</label>
+            <select id="returnTxId" required class="w-full text-sm bg-peach-50/50 border border-peach-200 rounded-xl px-3 py-2.5 outline-none focus:border-peach-500">
+              <option value="">-- เลือกรายการที่ต้องการคืน --</option>
+            </select>
+          </div>
+
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">2. สภาพของใช้หลังรับคืน</label>
+            <select id="returnNextStatus" class="w-full text-sm bg-white border border-slate-200 rounded-xl px-3 py-2 outline-none">
+              <option value="ว่าง">ปกติสมบูรณ์ (พร้อมให้ยืมต่อ - สถานะ: ว่าง)</option>
+              <option value="ส่งซ่อม">ชำรุด / ต้องตรวจสอบ (เปลี่ยนสถานะเป็น: ส่งซ่อม)</option>
+            </select>
+          </div>
+
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">3. หมายเหตุตอนคืน</label>
+            <input type="text" id="returnNoteInput" placeholder="เช่น คืนครบถ้วน สภาพเรียบร้อย" class="w-full text-sm bg-white border border-slate-200 rounded-xl px-3 py-2 outline-none">
+          </div>
+
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">4. ถ่ายรูปหลักฐานตอนส่งคืน (Google Drive)</label>
+            <label class="flex flex-col items-center justify-center w-full h-32 border-2 border-dashed border-peach-300 rounded-2xl bg-peach-50/40 cursor-pointer hover:bg-peach-50 transition overflow-hidden relative">
+              <img id="returnPhotoPreview" class="hidden w-full h-full object-cover" />
+              <div id="returnPhotoPlaceholder" class="text-center p-3">
+                <span class="text-2xl">📷</span>
+                <p class="text-xs font-medium text-peach-600 mt-1">แตะเพื่อถ่ายรูปสภาพของตอนคืน</p>
+              </div>
+              <input type="file" accept="image/*" capture="environment" onchange="handleImageCompress(this, 'returnPhotoPreview', 'returnPhotoPlaceholder', 'returnPhotoData')" class="hidden" />
+            </label>
+            <input type="hidden" id="returnPhotoData" />
+          </div>
+
+          <button type="submit" class="w-full py-3 rounded-2xl bg-gradient-to-r from-peach-500 to-peach-600 text-white font-bold text-sm shadow-md active:scale-[0.99] transition">
+            📥 ยืนยันรับคืนเข้าคลัง
+          </button>
+        </form>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: แดชบอร์ดสถิติ ==================== -->
+    <section id="tab-stats" class="hidden space-y-4">
+      <div class="glass-card rounded-2xl p-4 shadow-sm border border-lavender-100 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="text-sm font-bold text-lavender-600 flex items-center gap-1.5">
+            <span>📊</span> แดชบอร์ดสรุปสถิติการยืม-คืน
+          </h2>
+          <select id="statsPeriodFilter" onchange="renderDashboardCharts()" class="text-xs font-semibold bg-lavender-50 border border-lavender-200 text-lavender-700 rounded-xl px-3 py-1.5 outline-none">
+            <option value="daily">มุมมอง: รายวัน (7 วันล่าสุด)</option>
+            <option value="monthly" selected>มุมมอง: รายเดือน (ปีปัจจุบัน)</option>
+            <option value="semester">มุมมอง: รายภาคเรียน / รอบครึ่งปี</option>
+            <option value="yearly">มุมมอง: รายปี</option>
+          </select>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2 text-center">
+          <div class="p-2.5 rounded-xl bg-mint-50">
+            <p class="text-[10px] text-slate-500">ยอดยืมทั้งหมด</p>
+            <p id="dashPeriodTotal" class="text-lg font-bold text-mint-700">0</p>
+          </div>
+          <div class="p-2.5 rounded-xl bg-peach-50">
+            <p class="text-[10px] text-slate-500">คืนแล้ว</p>
+            <p id="dashPeriodReturned" class="text-lg font-bold text-peach-600">0</p>
+          </div>
+          <div class="p-2.5 rounded-xl bg-lavender-50">
+            <p class="text-[10px] text-slate-500">ของยอดนิยม</p>
+            <p id="dashTopItem" class="text-xs font-bold text-lavender-700 truncate mt-1">-</p>
+          </div>
+        </div>
+
+        <div class="bg-white p-3 rounded-xl border border-slate-100">
+          <canvas id="trendChart" height="190"></canvas>
+        </div>
+
+        <div class="bg-white p-3 rounded-xl border border-slate-100">
+          <h3 class="text-xs font-bold text-slate-600 mb-2">สัดส่วนสถานะคลังของใช้</h3>
+          <div class="max-w-[220px] mx-auto">
+            <canvas id="statusPieChart" height="180"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <div class="glass-card rounded-2xl p-4 shadow-sm border border-slate-100">
+        <h3 class="text-sm font-bold text-slate-700 mb-2.5">🧾 ประวัติรายการล่าสุด</h3>
+        <div id="historyListContainer" class="space-y-2 max-h-96 overflow-y-auto"></div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 4: คู่มือการใช้งานในตัว ==================== -->
+    <section id="tab-manual" class="hidden space-y-3">
+      <div class="glass-card rounded-2xl p-4 shadow-sm border border-mint-100 space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="text-base font-bold text-mint-700">📖 คู่มือการใช้งานและตั้งค่าระบบ</h2>
+          <span class="text-[10px] px-2 py-0.5 rounded-full bg-mint-100 text-mint-700 font-semibold">Built-in Manual</span>
+        </div>
+        <input type="text" id="manualSearchInput" oninput="filterManual(this.value)" placeholder="🔍 ค้นหาหัวข้อคู่มือ เช่น ถ่ายรูป, อัปเกรดชีต, สำรองข้อมูล..." class="w-full text-xs bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 outline-none focus:border-mint-500">
+
+        <div id="manualAccordion" class="space-y-2.5 text-xs">
+          <details open class="manual-item p-3 rounded-xl bg-mint-50/70 border border-mint-200">
+            <summary class="font-bold text-mint-700 cursor-pointer">1. วิธีใช้งานบนสมาร์ทโฟนและการติดตั้งลงหน้าจอโฮม (PWA)</summary>
+            <div class="mt-2 text-slate-600 space-y-1 leading-relaxed">
+              <p>• <b>iPhone (Safari):</b> กดปุ่ม <b>แชร์ (Share)</b> ด้านล่าง ➔ เลือก <b>"เพิ่มไปยังหน้าจอโฮม (Add to Home Screen)"</b></p>
+              <p>• <b>Android (Chrome):</b> กดจุด 3 จุดมุมขวาบน ➔ เลือก <b>"ติดตั้งแอป"</b> หรือ <b>"เพิ่มลงในหน้าจอหลัก"</b></p>
+              <p>• ระบบจดจำการล็อกอินไว้ในเครื่อง ทำให้เปิดใช้งานครั้งต่อไปได้ทันที</p>
+            </div>
+          </details>
+
+          <details class="manual-item p-3 rounded-xl bg-peach-50/70 border border-peach-200">
+            <summary class="font-bold text-peach-600 cursor-pointer">2. ขั้นตอนการยืมและรับคืนของใช้พร้อมถ่ายรูปหลักฐาน</summary>
+            <div class="mt-2 text-slate-600 space-y-1 leading-relaxed">
+              <p>• เข้าสู่ระบบด้วยรหัสผ่านผู้ใช้งาน (ค่าเริ่มต้น: <code>1234</code>) หรือรหัสแอดมิน (ค่าเริ่มต้น: <code>admin1234</code>)</p>
+              <p>• ไปที่เมนู <b>"ยืม-คืน"</b> เลือกสิ่งของที่สถานะ <b>ว่าง</b> พิมพ์รหัสหรือชื่อผู้ยืม ระบบจะดึงเบอร์โทรให้อัตโนมัติหากมีในฐานข้อมูล</p>
+              <p>• แตะกรอบกล้องถ่ายรูปเพื่อถ่ายภาพสิ่งของ ระบบจะบีบอัดขนาดไฟล์อัตโนมัติและสร้างโฟลเดอร์แยกปี พ.ศ. บน Google Drive ให้ทันที</p>
+            </div>
+          </details>
+
+          <details class="manual-item p-3 rounded-xl bg-lavender-50/70 border border-lavender-200">
+            <summary class="font-bold text-lavender-600 cursor-pointer">3. การนำเข้าข้อมูลผู้ยืม / นักเรียน / ครู (Excel / CSV)</summary>
+            <div class="mt-2 text-slate-600 space-y-1 leading-relaxed">
+              <p>• ในหน้า <b>Admin</b> รองรับการอัปโหลดไฟล์ Excel (<code>.xlsx</code>) หรือ CSV ตามโครงสร้างพิมพ์เขียวมาตรฐาน:</p>
+              <p>• <b>กลุ่มนักเรียน:</b> รหัสประจำตัว, ชื่อ-นามสกุล, ชั้น/ห้องเรียน, เลขที่, ครูที่ปรึกษา, เบอร์โทร</p>
+              <p>• <b>กลุ่มครู/บุคลากร:</b> รหัสประจำตัว, ชื่อ-นามสกุล, ประจำชั้น/ห้อง, อันดับ คศ./ตำแหน่ง, กลุ่มสาระการเรียนรู้, เบอร์โทร</p>
+            </div>
+          </details>
+
+          <details class="manual-item p-3 rounded-xl bg-white border border-slate-200">
+            <summary class="font-bold text-slate-700 cursor-pointer">4. ปุ่มอัปเกรดโครงสร้างฐานข้อมูล 5 ขั้นตอน (Schema Migration)</summary>
+            <div class="mt-2 text-slate-600 space-y-1 leading-relaxed">
+              <p>เมื่ออัปเดตโค้ด <code>Code.gs</code> เวอร์ชันใหม่ ให้กดปุ่ม <b>🔄 อัปเกรดโครงสร้างฐานข้อมูล</b> ในหน้า Admin ระบบจะทำ 5 ขั้นตอนอัตโนมัติ: (1) เช็กเวอร์ชัน (2) สำรองข้อมูลลง Drive (3) สร้างชีตที่ขาด (4) ต่อท้ายคอลัมน์ใหม่พร้อมค่าเริ่มต้นโดยไม่ลบของเดิม (5) อัปเดต Dropdown และสีหัวตาราง</p>
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 5: หลังบ้านผู้ดูแลระบบ ==================== -->
+    <section id="tab-admin" class="hidden space-y-4">
+      <div class="glass-card rounded-2xl p-4 shadow-sm border border-mint-200 space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-bold text-mint-700">🔗 การเชื่อมต่อฐานข้อมูล (Google Sheets & Script)</h2>
+          <span id="dbVersionBadge" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-mint-100 text-mint-700">DB: v1.0</span>
+        </div>
+
+        <div class="space-y-2.5 text-xs">
+          <div>
+            <label class="block font-semibold text-slate-600 mb-1">Google Apps Script Web App URL</label>
+            <input type="url" id="cfgWebAppUrl" placeholder="https://script.google.com/macros/s/.../exec" class="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 outline-none focus:border-mint-500">
+          </div>
+          <div>
+            <label class="block font-semibold text-slate-600 mb-1">Google Sheet ID (สลับฐานข้อมูลหรือปีใหม่ได้ทันที)</label>
+            <input type="text" id="cfgSheetId" placeholder="วาง Sheet ID จาก URL ของ Google Sheets" class="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 outline-none focus:border-mint-500">
+          </div>
+          <button onclick="saveLocalConnection()" class="w-full py-2.5 rounded-xl bg-mint-600 text-white font-bold shadow-sm">💾 บันทึกการเชื่อมต่อและซิงก์ข้อมูล</button>
+        </div>
+      </div>
+
+      <div id="adminLockedNotice" class="glass-card rounded-2xl p-5 text-center space-y-2.5 border border-lavender-200">
+        <p class="text-sm font-bold text-slate-700">🛡️ ส่วนจัดการคลังของใช้และระบบหลังบ้าน</p>
+        <p class="text-xs text-slate-500">กรุณาเข้าสู่ระบบด้วยรหัสผ่าน <b>ผู้ดูแลระบบ (Admin)</b> เพื่อจัดการสิ่งของ สำรองข้อมูล และอัปเกรดฐานข้อมูล</p>
+        <button onclick="openLoginModal('admin')" class="px-4 py-2 rounded-xl bg-lavender-600 text-white text-xs font-bold">เข้าสู่ระบบ Admin</button>
+      </div>
+
+      <div id="adminFullPanel" class="hidden space-y-4">
+        <div class="glass-card rounded-2xl p-4 shadow-sm border border-lavender-200 space-y-2.5">
+          <h3 class="text-sm font-bold text-lavender-700">⚙️ บำรุงรักษาและอัปเกรดโครงสร้างฐานข้อมูล</h3>
+          <p class="text-xs text-slate-500">ตรวจสอบเวอร์ชัน สำรองข้อมูลอัตโนมัติ สร้างชีต/คอลัมน์ใหม่ที่ขาดหาย และซิงก์ Dropdown ครบ 5 ขั้นตอน</p>
+          <button onclick="triggerSchemaMigration()" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-lavender-500 to-lavender-600 text-white text-xs font-bold shadow-sm active:scale-[0.99]">
+            🔄 อัปเกรดโครงสร้างฐานข้อมูล (Schema Migration)
+          </button>
+          <div id="migrationLogsBox" class="hidden p-3 rounded-xl bg-slate-800 text-mint-200 text-[11px] font-mono space-y-1"></div>
+        </div>
+
+        <div class="glass-card rounded-2xl p-4 shadow-sm border border-mint-100 space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="text-sm font-bold text-mint-700">🎒 จัดการคลังของใช้ส่วนตัว</h3>
+            <button onclick="resetItemEditor()" class="text-xs px-2.5 py-1 rounded-lg bg-mint-100 text-mint-700 font-semibold">+ เพิ่มรายการใหม่</button>
+          </div>
+
+          <form onsubmit="submitSaveItem(event)" class="p-3 rounded-xl bg-mint-50/50 border border-mint-100 space-y-2.5 text-xs">
+            <input type="hidden" id="editItemId">
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="font-semibold text-slate-600">ชื่อสิ่งของ *</label>
+                <input type="text" id="editItemName" required placeholder="เช่น พาวเวอร์แบงค์ 20000mAh" class="w-full mt-1 bg-white border border-slate-200 rounded-xl px-2.5 py-2 outline-none">
+              </div>
+              <div>
+                <label class="font-semibold text-slate-600">หมวดหมู่</label>
+                <input type="text" id="editItemCategory" placeholder="เช่น อิเล็กทรอนิกส์ / เครื่องเขียน" class="w-full mt-1 bg-white border border-slate-200 rounded-xl px-2.5 py-2 outline-none">
+              </div>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="font-semibold text-slate-600">สถานะ</label>
+                <select id="editItemStatus" class="w-full mt-1 bg-white border border-slate-200 rounded-xl px-2.5 py-2 outline-none">
+                  <option value="ว่าง">ว่าง</option>
+                  <option value="ถูกยืม">ถูกยืม</option>
+                  <option value="ส่งซ่อม">ส่งซ่อม</option>
+                  <option value="งดยืม">งดยืม</option>
+                </select>
+              </div>
+              <div>
+                <label class="font-semibold text-slate-600">รูปภาพสิ่งของ</label>
+                <input type="file" accept="image/*" onchange="handleImageCompress(this, 'editItemPreview', null, 'editItemPhotoData')" class="w-full mt-1 text-[11px] bg-white border border-slate-200 rounded-xl p-1.5">
+                <input type="hidden" id="editItemPhotoData">
+              </div>
+            </div>
+            <img id="editItemPreview" class="hidden w-20 h-20 object-cover rounded-xl border border-slate-200" />
+            <input type="text" id="editItemNote" placeholder="หมายเหตุ / ตำหนิ / อุปกรณ์เสริมที่มากับชุด" class="w-full bg-white border border-slate-200 rounded-xl px-2.5 py-2 outline-none">
+            <button type="submit" class="w-full py-2 rounded-xl bg-mint-600 text-white font-bold">บันทึกข้อมูลสิ่งของ</button>
+          </form>
+
+          <div id="adminItemsList" class="space-y-2 max-h-72 overflow-y-auto"></div>
+        </div>
+
+        <div class="glass-card rounded-2xl p-4 shadow-sm border border-peach-100 space-y-2.5 text-xs">
+          <h3 class="text-sm font-bold text-peach-600">👥 นำเข้าฐานข้อมูลผู้ยืม (นักเรียน / ครู / บุคคลทั่วไป)</h3>
+          <p class="text-slate-500">รองรับไฟล์ <code>.xlsx</code> หรือ <code>.csv</code> หัวตาราง: <code>รหัสประจำตัว, ชื่อ-นามสกุล, ประเภท(นักเรียน/ครู/ทั่วไป), ชั้น/ห้อง, เลขที่/ตำแหน่ง, ครูที่ปรึกษา/กลุ่มสาระ, เบอร์โทร</code></p>
+          <input type="file" accept=".xlsx,.xls,.csv" onchange="handleImportExcel(this)" class="w-full bg-peach-50/60 border border-peach-200 rounded-xl p-2">
+          <p class="text-[11px] text-slate-500">จำนวนรายชื่อในฐานข้อมูลปัจจุบัน: <b id="borrowersCountText">0</b> คน</p>
+        </div>
+
+        <div class="glass-card rounded-2xl p-4 shadow-sm border border-lavender-100 space-y-2.5 text-xs">
+          <h3 class="text-sm font-bold text-lavender-600">📢 เพิ่มประกาศสารสนเทศสาธารณะ</h3>
+          <input type="text" id="annTitleInput" placeholder="หัวข้อประกาศ..." class="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 outline-none">
+          <textarea id="annContentInput" rows="2" placeholder="รายละเอียดข่าวสารหรือกติกาการยืม..." class="w-full bg-white border border-slate-200 rounded-xl px-3 py-2 outline-none"></textarea>
+          <button onclick="submitAnnouncement()" class="w-full py-2 rounded-xl bg-lavender-500 text-white font-bold">โพสต์ประกาศสาธารณะ</button>
+        </div>
+
+        <div class="glass-card rounded-2xl p-4 shadow-sm border border-slate-200 space-y-2.5 text-xs">
+          <h3 class="text-sm font-bold text-slate-700">🛠️ ตั้งค่าแอป รหัสผ่าน และโฟลเดอร์ Google Drive</h3>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <label class="font-semibold text-slate-600">ชื่อหัวข้อเว็บแอป</label>
+              <input type="text" id="setAppTitle" class="w-full mt-1 bg-white border border-slate-200 rounded-xl px-2.5 py-2">
+            </div>
+            <div>
+              <label class="font-semibold text-slate-600">ลิงก์โลโก้ครูจ๊ะเอ๋ (URL รูปภาพ)</label>
+              <input type="url" id="setLogoUrl" placeholder="เว้นว่างเพื่อใช้โลโก้เริ่มต้น" class="w-full mt-1 bg-white border border-slate-200 rounded-xl px-2.5 py-2">
+            </div>
+            <div>
+              <label class="font-semibold text-slate-600">ชื่อโฟลเดอร์หลักบน Google Drive</label>
+              <input type="text" id="setDriveFolderName" class="w-full mt-1 bg-white border border-slate-200 rounded-xl px-2.5 py-2">
+            </div>
+            <div>
+              <label class="font-semibold text-slate-600">Drive Folder ID ปลายทาง (ถ้ากำหนดเอง)</label>
+              <input type="text" id="setDriveFolderId" placeholder="เว้นว่างให้สร้างอัตโนมัติ" class="w-full mt-1 bg-white border border-slate-200 rounded-xl px-2.5 py-2">
+            </div>
+            <div>
+              <label class="font-semibold text-slate-600">เปลี่ยนรหัสผ่านผู้ใช้งานทั่วไป</label>
+              <input type="text" id="setUserPass" placeholder="เว้นว่างหากไม่เปลี่ยน" class="w-full mt-1 bg-white border border-slate-200 rounded-xl px-2.5 py-2">
+            </div>
+            <div>
+              <label class="font-semibold text-slate-600">เปลี่ยนรหัสผ่านผู้ดูแลระบบ (Admin)</label>
+              <input type="text" id="setAdminPass" placeholder="เว้นว่างหากไม่เปลี่ยน" class="w-full mt-1 bg-white border border-slate-200 rounded-xl px-2.5 py-2">
+            </div>
+          </div>
+          <button onclick="saveServerSettings()" class="w-full py-2.5 rounded-xl bg-slate-800 text-white font-bold">💾 บันทึกการตั้งค่าลง Google Sheets</button>
+        </div>
+
+        <div class="glass-card rounded-2xl p-4 shadow-sm border border-peach-200 space-y-3 text-xs">
+          <h3 class="text-sm font-bold text-peach-600">🗄️ สำรองข้อมูล กู้คืน และล้างข้อมูลตามเงื่อนไข</h3>
+          <div class="grid grid-cols-2 gap-2">
+            <button onclick="triggerBackupNow()" class="py-2.5 rounded-xl bg-mint-500 text-white font-bold">📦 สำรองข้อมูลทันที</button>
+            <button onclick="loadBackupsList()" class="py-2.5 rounded-xl bg-lavender-500 text-white font-bold">♻️ ดูไฟล์กู้คืน (Restore)</button>
+          </div>
+          <div id="backupsListBox" class="hidden space-y-1.5 bg-white p-2.5 rounded-xl border border-slate-200"></div>
+
+          <div class="pt-2 border-t border-slate-200 space-y-2">
+            <p class="font-semibold text-red-600">🗑️ ลบประวัติการยืม-คืนตามเงื่อนไข</p>
+            <div class="flex gap-2">
+              <select id="deleteTxMode" class="flex-1 bg-white border border-slate-200 rounded-xl px-2.5 py-2">
+                <option value="returnedOnly">ลบเฉพาะรายการที่ "คืนแล้ว"</option>
+                <option value="beforeDate">ลบรายการก่อนวันที่กำหนด</option>
+              </select>
+              <input type="date" id="deleteBeforeDate" class="bg-white border border-slate-200 rounded-xl px-2 py-2">
+            </div>
+            <button onclick="triggerDeleteTransactions()" class="w-full py-2 rounded-xl bg-red-50 text-red-600 border border-red-200 font-bold">ลบข้อมูลตามเงื่อนไขที่เลือก</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ================= BOTTOM NAVIGATION BAR ================= -->
+  <nav class="fixed bottom-0 inset-x-0 z-40 glass-card border-t border-slate-200/80 shadow-lg safe-bottom">
+    <div class="max-w-3xl mx-auto grid grid-cols-5 h-16">
+      <button onclick="switchTab('home')" id="nav-home" class="nav-btn flex flex-col items-center justify-center gap-0.5 text-mint-600 font-bold">
+        <span class="text-lg">🏠</span>
+        <span class="text-[10px]">หน้าหลัก</span>
+      </button>
+      <button onclick="switchTab('borrow')" id="nav-borrow" class="nav-btn flex flex-col items-center justify-center gap-0.5 text-slate-400">
+        <span class="text-lg">🔄</span>
+        <span class="text-[10px]">ยืม-คืน</span>
+      </button>
+      <button onclick="switchTab('stats')" id="nav-stats" class="nav-btn flex flex-col items-center justify-center gap-0.5 text-slate-400">
+        <span class="text-lg">📊</span>
+        <span class="text-[10px]">สถิติ</span>
+      </button>
+      <button onclick="switchTab('manual')" id="nav-manual" class="nav-btn flex flex-col items-center justify-center gap-0.5 text-slate-400">
+        <span class="text-lg">📖</span>
+        <span class="text-[10px]">คู่มือ</span>
+      </button>
+      <button onclick="switchTab('admin')" id="nav-admin" class="nav-btn flex flex-col items-center justify-center gap-0.5 text-slate-400">
+        <span class="text-lg">⚙️</span>
+        <span class="text-[10px]">Admin</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- ================= LOGIN MODAL ================= -->
+  <div id="loginModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-sm w-full p-5 shadow-xl space-y-4 border border-mint-100">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold text-slate-800">🔐 เข้าสู่ระบบยืนยันสิทธิ์</h3>
+        <button onclick="closeLoginModal()" class="w-8 h-8 rounded-full bg-slate-100 text-slate-500 font-bold">✕</button>
+      </div>
+      <div class="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-xl text-xs font-bold">
+        <button id="loginTabUser" onclick="setLoginRole('user')" class="py-2 rounded-lg bg-white text-mint-700 shadow-sm">ผู้ใช้งานทั่วไป</button>
+        <button id="loginTabAdmin" onclick="setLoginRole('admin')" class="py-2 rounded-lg text-slate-500">ผู้ดูแล (Admin)</button>
+      </div>
+      <div>
+        <label class="block text-xs font-semibold text-slate-600 mb-1">กรอกรหัสผ่าน</label>
+        <input type="password" id="loginPasswordInput" placeholder="••••••" class="w-full text-center tracking-widest text-lg bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 outline-none focus:border-mint-500">
+      </div>
+      <div class="flex gap-2">
+        <button onclick="submitLogin()" class="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-mint-500 to-lavender-500 text-white text-xs font-bold shadow-md">เข้าสู่ระบบ</button>
+        <button id="logoutBtn" onclick="logoutSystem()" class="hidden px-3 py-2.5 rounded-xl bg-red-50 text-red-600 text-xs font-bold">ออกจากระบบ</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= CUSTOM CONFIRM MODAL ================= -->
+  <div id="confirmModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-sm w-full p-5 shadow-xl space-y-4 border border-peach-200">
+      <h3 class="text-base font-bold text-slate-800">⚠️ ยืนยันการดำเนินการ</h3>
+      <p id="confirmModalMessage" class="text-xs text-slate-600 leading-relaxed"></p>
+      <div class="flex gap-2">
+        <button id="confirmCancelBtn" class="flex-1 py-2.5 rounded-xl bg-slate-100 text-slate-600 text-xs font-bold">ยกเลิก</button>
+        <button id="confirmOkBtn" class="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-mint-500 to-lavender-500 text-white text-xs font-bold shadow-sm">ยืนยัน</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= LOADING OVERLAY & TOAST ================= -->
+  <div id="loadingOverlay" class="hidden fixed inset-0 z-50 bg-white/70 backdrop-blur-xs flex flex-col items-center justify-center">
+    <div class="w-10 h-10 border-4 border-mint-200 border-t-mint-600 rounded-full animate-spin"></div>
+    <p id="loadingText" class="text-xs font-semibold text-mint-700 mt-3">กำลังซิงก์ข้อมูล...</p>
+  </div>
+
+  <div id="toastBox" class="fixed top-16 left-1/2 -translate-x-1/2 z-50 hidden px-4 py-2.5 rounded-2xl shadow-lg text-xs font-semibold text-white bg-slate-800 transition"></div>
+
+  <!-- ================= APPLICATION LOGIC ================= -->
+  <script>
+    let APP_STATE = {
+      webAppUrl: localStorage.getItem('kja_webapp_url') || DEFAULT_CONFIG.WEB_APP_URL,
+      sheetId: localStorage.getItem('kja_sheet_id') || DEFAULT_CONFIG.SHEET_ID,
+      role: localStorage.getItem('kja_role') || 'public',
+      loginTargetRole: 'user',
+      settings: {},
+      items: [],
+      transactions: [],
+      borrowers: [],
+      announcements: []
+    };
+
+    let trendChartInstance = null;
+    let pieChartInstance = null;
+
+    function askConfirmation(message) {
+      return new Promise(resolve => {
+        const modal = document.getElementById('confirmModal');
+        document.getElementById('confirmModalMessage').textContent = message;
+        modal.classList.remove('hidden');
+
+        const cleanup = (result) => {
+          modal.classList.add('hidden');
+          resolve(result);
+        };
+
+        document.getElementById('confirmOkBtn').onclick = () => cleanup(true);
+        document.getElementById('confirmCancelBtn').onclick = () => cleanup(false);
+      });
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      document.getElementById('cfgWebAppUrl').value = APP_STATE.webAppUrl;
+      document.getElementById('cfgSheetId').value = APP_STATE.sheetId;
+
+      const tomorrow = new Date();
+      tomorrow.setDate(tomorrow.getDate() + 1);
+      document.getElementById('borrowDueDateInput').value = tomorrow.toISOString().split('T')[0];
+
+      updateAuthUI();
+
+      if (!APP_STATE.webAppUrl) {
+        document.getElementById('setupBanner').classList.remove('hidden');
+      } else {
+        fetchAllData();
+      }
+    });
+
+    async function callApi(payload) {
+      if (!APP_STATE.webAppUrl) {
+        showToast('กรุณาระบุ Web App URL ในหน้า Admin ก่อนค่ะ');
+        throw new Error('Missing Web App URL');
+      }
+      payload.sheetId = APP_STATE.sheetId;
+      const response = await fetch(APP_STATE.webAppUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(payload)
+      });
+      return await response.json();
+    }
+
+    async function fetchAllData(showNotify = false) {
+      setLoading(true, 'กำลังโหลดข้อมูลล่าสุด...');
+      try {
+        const res = await callApi({ action: 'getInitialData' });
+        if (res.status === 'success') {
+          APP_STATE.settings = res.settings || {};
+          APP_STATE.items = res.items || [];
+          APP_STATE.transactions = res.transactions || [];
+          APP_STATE.borrowers = res.borrowers || [];
+          APP_STATE.announcements = res.announcements || [];
+
+          document.getElementById('setupBanner').classList.add('hidden');
+          applySettingsToUI();
+          renderHomeItems();
+          renderActiveLoans();
+          renderAnnouncements();
+          populateBorrowSelects();
+          renderAdminItems();
+          renderDashboardCharts();
+          renderHistoryList();
+
+          if (showNotify) showToast('✅ อัปเดตข้อมูลล่าสุดเรียบร้อย');
+        } else {
+          showToast('❌ ' + (res.message || 'เกิดข้อผิดพลาด'));
+        }
+      } catch (err) {
+        console.error(err);
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    function applySettingsToUI() {
+      const s = APP_STATE.settings;
+      if (s.appTitle) {
+        document.getElementById('headerAppTitle').textContent = s.appTitle;
+        document.getElementById('setAppTitle').value = s.appTitle;
+      }
+      if (s.ownerName) document.getElementById('headerOwnerName').textContent = s.ownerName;
+      if (s.logoUrl) {
+        document.getElementById('brandLogoContainer').innerHTML = `<img src="${s.logoUrl}" class="w-full h-full object-cover rounded-[14px]" alt="Logo">`;
+        document.getElementById('setLogoUrl').value = s.logoUrl;
+      }
+      if (s.driveFolderName) document.getElementById('setDriveFolderName').value = s.driveFolderName;
+      if (s.driveFolderId) document.getElementById('setDriveFolderId').value = s.driveFolderId;
+      if (s.activeSheetId && !APP_STATE.sheetId) {
+        document.getElementById('cfgSheetId').value = s.activeSheetId;
+      }
+      document.getElementById('dbVersionBadge').textContent = `DB: ${s.schemaVersion || 'v1.0'} (ล่าสุด ${s.latestVersion || 'v1.0'})`;
+      document.getElementById('borrowersCountText').textContent = APP_STATE.borrowers.length;
+    }
+
+    function switchTab(tabName) {
+      ['home', 'borrow', 'stats', 'manual', 'admin'].forEach(t => {
+        document.getElementById('tab-' + t).classList.add('hidden');
+        const btn = document.getElementById('nav-' + t);
+        btn.classList.remove('text-mint-600', 'font-bold');
+        btn.classList.add('text-slate-400');
+      });
+      document.getElementById('tab-' + tabName).classList.remove('hidden');
+      const activeBtn = document.getElementById('nav-' + tabName);
+      activeBtn.classList.remove('text-slate-400');
+      activeBtn.classList.add('text-mint-600', 'font-bold');
+
+      if (tabName === 'stats') renderDashboardCharts();
+    }
+
+    function updateAuthUI() {
+      const role = APP_STATE.role;
+      const dot = document.getElementById('authRoleDot');
+      const label = document.getElementById('authRoleLabel');
+      const logoutBtn = document.getElementById('logoutBtn');
+
+      if (role === 'admin') {
+        dot.className = 'w-2 h-2 rounded-full bg-lavender-600';
+        label.textContent = 'Admin';
+        logoutBtn.classList.remove('hidden');
+        document.getElementById('borrowLockedNotice').classList.add('hidden');
+        document.getElementById('borrowFormWrapper').classList.remove('hidden');
+        document.getElementById('adminLockedNotice').classList.add('hidden');
+        document.getElementById('adminFullPanel').classList.remove('hidden');
+      } else if (role === 'user') {
+        dot.className = 'w-2 h-2 rounded-full bg-mint-500';
+        label.textContent = 'ผู้ใช้งาน';
+        logoutBtn.classList.remove('hidden');
+        document.getElementById('borrowLockedNotice').classList.add('hidden');
+        document.getElementById('borrowFormWrapper').classList.remove('hidden');
+        document.getElementById('adminLockedNotice').classList.remove('hidden');
+        document.getElementById('adminFullPanel').classList.add('hidden');
+      } else {
+        dot.className = 'w-2 h-2 rounded-full bg-slate-400';
+        label.textContent = 'เข้าสู่ระบบ';
+        logoutBtn.classList.add('hidden');
+        document.getElementById('borrowLockedNotice').classList.remove('hidden');
+        document.getElementById('borrowFormWrapper').classList.add('hidden');
+        document.getElementById('adminLockedNotice').classList.remove('hidden');
+        document.getElementById('adminFullPanel').classList.add('hidden');
+      }
+    }
+
+    function openLoginModal(targetRole = 'user') {
+      setLoginRole(targetRole);
+      document.getElementById('loginPasswordInput').value = '';
+      document.getElementById('loginModal').classList.remove('hidden');
+    }
+    function closeLoginModal() {
+      document.getElementById('loginModal').classList.add('hidden');
+    }
+    function setLoginRole(role) {
+      APP_STATE.loginTargetRole = role;
+      const uBtn = document.getElementById('loginTabUser');
+      const aBtn = document.getElementById('loginTabAdmin');
+      if (role === 'user') {
+        uBtn.className = 'py-2 rounded-lg bg-white text-mint-700 shadow-sm';
+        aBtn.className = 'py-2 rounded-lg text-slate-500';
+      } else {
+        aBtn.className = 'py-2 rounded-lg bg-white text-lavender-700 shadow-sm';
+        uBtn.className = 'py-2 rounded-lg text-slate-500';
+      }
+    }
+
+    async function submitLogin() {
+      const pwd = document.getElementById('loginPasswordInput').value;
+      if (!pwd) return showToast('กรุณากรอกรหัสผ่าน');
+      setLoading(true, 'กำลังตรวจสอบสิทธิ์...');
+      try {
+        const res = await callApi({ action: 'verifyLogin', role: APP_STATE.loginTargetRole, password: pwd });
+        if (res.status === 'success') {
+          APP_STATE.role = res.role;
+          localStorage.setItem('kja_role', res.role);
+          updateAuthUI();
+          closeLoginModal();
+          showToast('✅ ' + res.message);
+        } else {
+          showToast('❌ ' + res.message);
+        }
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    function logoutSystem() {
+      APP_STATE.role = 'public';
+      localStorage.removeItem('kja_role');
+      updateAuthUI();
+      closeLoginModal();
+      showToast('ออกจากระบบเรียบร้อยแล้ว');
+    }
+
+    function renderHomeItems() {
+      const items = APP_STATE.items;
+      const available = items.filter(i => i.Status === 'ว่าง').length;
+      const borrowed = items.filter(i => i.Status === 'ถูกยืม').length;
+
+      document.getElementById('statAvailable').textContent = available;
+      document.getElementById('statBorrowed').textContent = borrowed;
+      document.getElementById('statTotal').textContent = items.length;
+
+      const filterStatus = document.getElementById('homeFilterStatus').value;
+      const keyword = document.getElementById('homeSearchInput').value.toLowerCase().trim();
+
+      const filtered = items.filter(item => {
+        const matchStatus = filterStatus === 'ALL' || item.Status === filterStatus;
+        const matchKey = !keyword || String(item.ItemName).toLowerCase().includes(keyword) || String(item.Category).toLowerCase().includes(keyword);
+        return matchStatus && matchKey;
+      });
+
+      const grid = document.getElementById('homeItemsGrid');
+      if (!filtered.length) {
+        grid.innerHTML = `<div class="col-span-full text-center py-6 text-xs text-slate-400">ไม่พบรายการสิ่งของ</div>`;
+        return;
+      }
+
+      grid.innerHTML = filtered.map(item => {
+        const isFree = item.Status === 'ว่าง';
+        const badgeClass = isFree ? 'bg-mint-100 text-mint-700' : (item.Status === 'ถูกยืม' ? 'bg-peach-100 text-peach-600' : 'bg-slate-200 text-slate-600');
+        const imgHtml = item.ImageURL
+          ? `<img src="${item.ImageURL}" class="w-full h-24 object-cover rounded-xl mb-2 bg-slate-100" loading="lazy">`
+          : `<div class="w-full h-24 rounded-xl mb-2 bg-gradient-to-br from-mint-50 to-lavender-50 flex items-center justify-center text-2xl">📦</div>`;
+
+        return `
+          <div class="bg-white rounded-2xl p-2.5 border border-slate-100 shadow-xs flex flex-col justify-between">
+            <div>
+              ${imgHtml}
+              <div class="flex items-start justify-between gap-1">
+                <h3 class="text-xs font-bold text-slate-800 line-clamp-1">${item.ItemName}</h3>
+              </div>
+              <p class="text-[10px] text-slate-400">${item.Category || 'ทั่วไป'}</p>
+            </div>
+            <div class="mt-2 pt-2 border-t border-slate-50 flex items-center justify-between">
+              <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${badgeClass}">${item.Status}</span>
+              ${isFree ? `<button onclick="quickBorrow('${item.ItemID}')" class="text-[10px] font-bold text-mint-600 hover:underline">ยืมเลย ➔</button>` : `<span class="text-[9px] text-slate-400 truncate max-w-[70px]">${item.CurrentBorrower || ''}</span>`}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function quickBorrow(itemId) {
+      switchTab('borrow');
+      setActionMode('borrow');
+      document.getElementById('borrowItemId').value = itemId;
+    }
+
+    function renderActiveLoans() {
+      const active = APP_STATE.transactions.filter(t => t.Status === 'กำลังยืม' || t.Status === 'เกินกำหนด');
+      document.getElementById('activeLoanBadge').textContent = `${active.length} รายการ`;
+      const box = document.getElementById('activeLoansContainer');
+
+      if (!active.length) {
+        box.innerHTML = `<p class="text-xs text-center text-slate-400 py-3">ไม่มีรายการค้างส่งในขณะนี้ 🎉</p>`;
+        return;
+      }
+
+      const today = new Date().toISOString().split('T')[0];
+      box.innerHTML = active.map(tx => {
+        const due = String(tx.DueDate || '').substring(0, 10);
+        const isOverdue = due && due < today;
+        return `
+          <div class="p-3 rounded-xl bg-white border ${isOverdue ? 'border-red-200 bg-red-50/30' : 'border-peach-100'} flex items-center justify-between gap-2">
+            <div class="min-w-0 space-y-0.5">
+              <div class="flex items-center gap-1.5">
+                <span class="text-xs font-bold text-slate-800 truncate">${tx.ItemName}</span>
+                ${isOverdue ? `<span class="text-[9px] px-1.5 py-0.5 rounded bg-red-100 text-red-600 font-bold">เกินกำหนด</span>` : ''}
+              </div>
+              <p class="text-[11px] text-slate-600">ผู้ยืม: <b>${tx.BorrowerName}</b> ${tx.Phone ? `(<a href="tel:${tx.Phone}" class="text-mint-600 underline">📞 ${tx.Phone}</a>)` : ''}</p>
+              <p class="text-[10px] text-slate-400">กำหนดคืน: ${due || '-'}</p>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              ${tx.BorrowPhotoURL ? `<a href="${tx.BorrowPhotoURL}" target="_blank" class="p-2 rounded-xl bg-slate-100 text-slate-600 text-xs" title="ดูรูปตอนยืม">🖼️</a>` : ''}
+              ${APP_STATE.role !== 'public' ? `<button onclick="quickReturn('${tx.TxID}')" class="px-3 py-1.5 rounded-xl bg-peach-500 text-white text-[11px] font-bold shadow-xs">รับคืน</button>` : ''}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function quickReturn(txId) {
+      switchTab('borrow');
+      setActionMode('return');
+      document.getElementById('returnTxId').value = txId;
+    }
+
+    function renderAnnouncements() {
+      const list = APP_STATE.announcements.filter(a => String(a.IsActive) !== 'FALSE');
+      if (!list.length) return;
+      document.getElementById('publicAnnouncementsList').innerHTML = list.map(a => `
+        <div class="p-2.5 rounded-xl bg-lavender-50/70 border border-lavender-100">
+          <div class="flex justify-between items-center">
+            <p class="font-bold text-slate-800">${a.Title}</p>
+            <span class="text-[9px] text-slate-400">${a.CreatedAt || ''}</span>
+          </div>
+          <p class="text-slate-600 mt-0.5">${a.Content}</p>
+        </div>
+      `).join('');
+    }
+
+    function populateBorrowSelects() {
+      const freeItems = APP_STATE.items.filter(i => i.Status === 'ว่าง');
+      document.getElementById('borrowItemId').innerHTML = `<option value="">-- เลือกสิ่งของที่ว่าง (${freeItems.length} รายการ) --</option>` +
+        freeItems.map(i => `<option value="${i.ItemID}">${i.ItemName} (${i.Category || 'ทั่วไป'})</option>`).join('');
+
+      const activeTx = APP_STATE.transactions.filter(t => t.Status === 'กำลังยืม' || t.Status === 'เกินกำหนด');
+      document.getElementById('returnTxId').innerHTML = `<option value="">-- เลือกรายการที่กำลังถูกยืม (${activeTx.length} รายการ) --</option>` +
+        activeTx.map(t => `<option value="${t.TxID}">${t.ItemName} — ผู้ยืม: ${t.BorrowerName}</option>`).join('');
+
+      document.getElementById('borrowersDatalist').innerHTML = APP_STATE.borrowers.map(b =>
+        `<option value="${b.PersonID ? b.PersonID + ' - ' : ''}${b.FullName}"></option>`
+      ).join('');
+    }
+
+    function onBorrowerLookup(val) {
+      const found = APP_STATE.borrowers.find(b =>
+        val.includes(b.FullName) || (b.PersonID && val.startsWith(String(b.PersonID)))
+      );
+      if (found) {
+        document.getElementById('borrowerIdInput').value = found.PersonID || '';
+        document.getElementById('borrowerNameInput').value = found.FullName || '';
+        document.getElementById('borrowerPhoneInput').value = found.Phone || '';
+      }
+    }
+
+    function setActionMode(mode) {
+      const bForm = document.getElementById('borrowForm');
+      const rForm = document.getElementById('returnForm');
+      const bBtn = document.getElementById('modeBorrowBtn');
+      const rBtn = document.getElementById('modeReturnBtn');
+      if (mode === 'borrow') {
+        bForm.classList.remove('hidden');
+        rForm.classList.add('hidden');
+        bBtn.className = 'py-2.5 rounded-xl text-xs font-bold bg-mint-500 text-white shadow-sm transition';
+        rBtn.className = 'py-2.5 rounded-xl text-xs font-bold text-slate-500 hover:bg-slate-50 transition';
+      } else {
+        rForm.classList.remove('hidden');
+        bForm.classList.add('hidden');
+        rBtn.className = 'py-2.5 rounded-xl text-xs font-bold bg-peach-500 text-white shadow-sm transition';
+        bBtn.className = 'py-2.5 rounded-xl text-xs font-bold text-slate-500 hover:bg-slate-50 transition';
+      }
+    }
+
+    function handleImageCompress(input, previewImgId, placeholderId, hiddenInputId) {
+      const file = input.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        const img = new Image();
+        img.onload = function() {
+          const canvas = document.createElement('canvas');
+          const MAX_WIDTH = 800;
+          const scale = Math.min(1, MAX_WIDTH / img.width);
+          canvas.width = img.width * scale;
+          canvas.height = img.height * scale;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          const compressedBase64 = canvas.toDataURL('image/jpeg', 0.72);
+
+          document.getElementById(hiddenInputId).value = compressedBase64;
+          const preview = document.getElementById(previewImgId);
+          preview.src = compressedBase64;
+          preview.classList.remove('hidden');
+          if (placeholderId) document.getElementById(placeholderId).classList.add('hidden');
+        };
+        img.src = e.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    async function submitBorrow(e) {
+      e.preventDefault();
+      setLoading(true, 'กำลังบันทึกการยืมและอัปโหลดรูป...');
+      try {
+        const res = await callApi({
+          action: 'borrowItem',
+          itemId: document.getElementById('borrowItemId').value,
+          borrowerId: document.getElementById('borrowerIdInput').value,
+          borrowerName: document.getElementById('borrowerNameInput').value,
+          phone: document.getElementById('borrowerPhoneInput').value,
+          dueDate: document.getElementById('borrowDueDateInput').value,
+          note: document.getElementById('borrowNoteInput').value,
+          photoBase64: document.getElementById('borrowPhotoData').value
+        });
+        if (res.status === 'success') {
+          showToast('✅ บันทึกการยืมเรียบร้อยแล้ว');
+          document.getElementById('borrowForm').reset();
+          document.getElementById('borrowPhotoData').value = '';
+          document.getElementById('borrowPhotoPreview').classList.add('hidden');
+          document.getElementById('borrowPhotoPlaceholder').classList.remove('hidden');
+          await fetchAllData();
+          switchTab('home');
+        } else {
+          showToast('❌ ' + res.message);
+        }
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    async function submitReturn(e) {
+      e.preventDefault();
+      setLoading(true, 'กำลังบันทึกการรับคืน...');
+      try {
+        const res = await callApi({
+          action: 'returnItem',
+          txId: document.getElementById('returnTxId').value,
+          nextItemStatus: document.getElementById('returnNextStatus').value,
+          note: document.getElementById('returnNoteInput').value,
+          photoBase64: document.getElementById('returnPhotoData').value
+        });
+        if (res.status === 'success') {
+          showToast('📥 บันทึกรับคืนเข้าคลังเรียบร้อย');
+          document.getElementById('returnForm').reset();
+          document.getElementById('returnPhotoData').value = '';
+          document.getElementById('returnPhotoPreview').classList.add('hidden');
+          document.getElementById('returnPhotoPlaceholder').classList.remove('hidden');
+          await fetchAllData();
+          switchTab('home');
+        } else {
+          showToast('❌ ' + res.message);
+        }
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    function renderDashboardCharts() {
+      const period = document.getElementById('statsPeriodFilter').value;
+      const txs = APP_STATE.transactions;
+
+      document.getElementById('dashPeriodTotal').textContent = txs.length;
+      document.getElementById('dashPeriodReturned').textContent = txs.filter(t => t.Status === 'คืนแล้ว').length;
+
+      const countMap = {};
+      txs.forEach(t => { countMap[t.ItemName] = (countMap[t.ItemName] || 0) + 1; });
+      const topEntry = Object.entries(countMap).sort((a, b) => b[1] - a[1])[0];
+      document.getElementById('dashTopItem').textContent = topEntry ? `${topEntry[0]} (${topEntry[1]})` : '-';
+
+      const grouped = {};
+      txs.forEach(t => {
+        const dt = String(t.BorrowDateTime || '');
+        if (!dt) return;
+        let key = dt.substring(0, 10);
+        if (period === 'monthly') key = dt.substring(0, 7);
+        else if (period === 'yearly') key = String(Number(dt.substring(0, 4)) + 543);
+        else if (period === 'semester') {
+          const y = Number(dt.substring(0, 4)) + 543;
+          const m = Number(dt.substring(5, 7));
+          key = (m >= 5 && m <= 10) ? `ภาคเรียน 1/${y}` : `ภาคเรียน 2/${y}`;
+        }
+        grouped[key] = (grouped[key] || 0) + 1;
+      });
+
+      const labels = Object.keys(grouped).sort().slice(-12);
+      const values = labels.map(k => grouped[k]);
+
+      if (trendChartInstance) trendChartInstance.destroy();
+      const ctx1 = document.getElementById('trendChart').getContext('2d');
+      trendChartInstance = new Chart(ctx1, {
+        type: 'bar',
+        data: {
+          labels: labels.length ? labels : ['ยังไม่มีข้อมูล'],
+          datasets: [{
+            label: 'จำนวนครั้งที่ยืม',
+            data: values.length ? values : [0],
+            backgroundColor: '#4DB6AC',
+            borderRadius: 8
+          }]
+        },
+        options: { responsive: true, plugins: { legend: { display: false } } }
+      });
+
+      const freeCnt = APP_STATE.items.filter(i => i.Status === 'ว่าง').length;
+      const loanCnt = APP_STATE.items.filter(i => i.Status === 'ถูกยืม').length;
+      const otherCnt = APP_STATE.items.length - freeCnt - loanCnt;
+
+      if (pieChartInstance) pieChartInstance.destroy();
+      const ctx2 = document.getElementById('statusPieChart').getContext('2d');
+      pieChartInstance = new Chart(ctx2, {
+        type: 'doughnut',
+        data: {
+          labels: ['ว่าง', 'ถูกยืม', 'ส่งซ่อม/งดยืม'],
+          datasets: [{
+            data: [freeCnt, loanCnt, otherCnt],
+            backgroundColor: ['#4DB6AC', '#FFB74D', '#9575CD']
+          }]
+        },
+        options: { responsive: true }
+      });
+    }
+
+    function renderHistoryList() {
+      const list = [...APP_STATE.transactions].reverse().slice(0, 30);
+      const box = document.getElementById('historyListContainer');
+      if (!list.length) {
+        box.innerHTML = `<p class="text-xs text-center text-slate-400 py-4">ยังไม่มีประวัติการยืม-คืน</p>`;
+        return;
+      }
+      box.innerHTML = list.map(t => `
+        <div class="p-2.5 rounded-xl bg-white border border-slate-100 text-xs flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <p class="font-bold text-slate-800 truncate">${t.ItemName} <span class="font-normal text-slate-500">(${t.BorrowerName})</span></p>
+            <p class="text-[10px] text-slate-400">ยืม: ${t.BorrowDateTime} ${t.ReturnDateTime ? '| คืน: ' + t.ReturnDateTime : ''}</p>
+          </div>
+          <div class="flex items-center gap-1 shrink-0">
+            ${t.BorrowPhotoURL ? `<a href="${t.BorrowPhotoURL}" target="_blank" class="px-1.5 py-0.5 rounded bg-mint-50 text-mint-700 text-[10px]">รูปยืม</a>` : ''}
+            ${t.ReturnPhotoURL ? `<a href="${t.ReturnPhotoURL}" target="_blank" class="px-1.5 py-0.5 rounded bg-peach-50 text-peach-600 text-[10px]">รูปคืน</a>` : ''}
+            <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${t.Status === 'คืนแล้ว' ? 'bg-mint-100 text-mint-700' : 'bg-peach-100 text-peach-600'}">${t.Status}</span>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function filterManual(q) {
+      const kw = q.toLowerCase().trim();
+      document.querySelectorAll('.manual-item').forEach(el => {
+        el.style.display = el.textContent.toLowerCase().includes(kw) ? 'block' : 'none';
+      });
+    }
+
+    function saveLocalConnection() {
+      const url = document.getElementById('cfgWebAppUrl').value.trim();
+      const sid = document.getElementById('cfgSheetId').value.trim();
+      APP_STATE.webAppUrl = url;
+      APP_STATE.sheetId = sid;
+      localStorage.setItem('kja_webapp_url', url);
+      localStorage.setItem('kja_sheet_id', sid);
+      fetchAllData(true);
+    }
+
+    async function triggerSchemaMigration() {
+      const ok = await askConfirmation('ระบบจะสำรองข้อมูลลง Google Drive และอัปเกรดโครงสร้างชีตทั้ง 5 ขั้นตอน ยืนยันหรือไม่คะ?');
+      if (!ok) return;
+      setLoading(true, 'กำลังอัปเกรดโครงสร้างฐานข้อมูล 5 ขั้นตอน...');
+      try {
+        const res = await callApi({ action: 'migrateSchema' });
+        if (res.status === 'success') {
+          const logBox = document.getElementById('migrationLogsBox');
+          logBox.classList.remove('hidden');
+          logBox.innerHTML = res.logs.map(l => `<div>✔ ${l}</div>`).join('');
+          showToast('✅ อัปเกรดฐานข้อมูลเป็น ' + res.newVersion + ' สำเร็จ');
+          await fetchAllData();
+        } else {
+          showToast('❌ ' + res.message);
+        }
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    function renderAdminItems() {
+      const box = document.getElementById('adminItemsList');
+      box.innerHTML = APP_STATE.items.map(item => `
+        <div class="p-2.5 rounded-xl bg-white border border-slate-100 flex items-center justify-between gap-2 text-xs">
+          <div class="min-w-0">
+            <p class="font-bold text-slate-800 truncate">${item.ItemName} <span class="text-[10px] font-normal text-slate-400">[${item.Status}]</span></p>
+            <p class="text-[10px] text-slate-500">${item.Category || 'ทั่วไป'}</p>
+          </div>
+          <div class="flex gap-1.5 shrink-0">
+            <button onclick='editItem(${JSON.stringify(item).replace(/'/g, "&#39;")})' class="px-2.5 py-1 rounded-lg bg-peach-100 text-peach-600 font-semibold">แก้ไข</button>
+            <button onclick="deleteItemById('${item.ItemID}')" class="px-2.5 py-1 rounded-lg bg-red-50 text-red-600 font-semibold">ลบ</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function editItem(item) {
+      document.getElementById('editItemId').value = item.ItemID;
+      document.getElementById('editItemName').value = item.ItemName;
+      document.getElementById('editItemCategory').value = item.Category || '';
+      document.getElementById('editItemStatus').value = item.Status || 'ว่าง';
+      document.getElementById('editItemNote').value = item.Note || '';
+      document.getElementById('editItemPhotoData').value = item.ImageURL || '';
+      if (item.ImageURL) {
+        const p = document.getElementById('editItemPreview');
+        p.src = item.ImageURL;
+        p.classList.remove('hidden');
+      }
+    }
+
+    function resetItemEditor() {
+      document.getElementById('editItemId').value = '';
+      document.getElementById('editItemName').value = '';
+      document.getElementById('editItemCategory').value = '';
+      document.getElementById('editItemStatus').value = 'ว่าง';
+      document.getElementById('editItemNote').value = '';
+      document.getElementById('editItemPhotoData').value = '';
+      document.getElementById('editItemPreview').classList.add('hidden');
+    }
+
+    async function submitSaveItem(e) {
+      e.preventDefault();
+      setLoading(true, 'กำลังบันทึกสิ่งของ...');
+      try {
+        const res = await callApi({
+          action: 'saveItem',
+          itemId: document.getElementById('editItemId').value,
+          itemName: document.getElementById('editItemName').value,
+          category: document.getElementById('editItemCategory').value,
+          status: document.getElementById('editItemStatus').value,
+          note: document.getElementById('editItemNote').value,
+          imageUrl: document.getElementById('editItemPhotoData').value
+        });
+        if (res.status === 'success') {
+          showToast('✅ บันทึกรายการสิ่งของเรียบร้อย');
+          resetItemEditor();
+          await fetchAllData();
+        }
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    async function deleteItemById(itemId) {
+      const ok = await askConfirmation('ต้องการลบสิ่งของรายการนี้ออกจากคลังใช่หรือไม่คะ?');
+      if (!ok) return;
+      setLoading(true, 'กำลังลบรายการ...');
+      try {
+        await callApi({ action: 'deleteItem', itemId });
+        showToast('🗑️ ลบรายการเรียบร้อย');
+        await fetchAllData();
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    function handleImportExcel(input) {
+      const file = input.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = async function(e) {
+        const wb = XLSX.read(e.target.result, { type: 'binary' });
+        const ws = wb.Sheets[wb.SheetNames[0]];
+        const rows = XLSX.utils.sheet_to_json(ws);
+        const mapped = rows.map(r => ({
+          personId: r['รหัสประจำตัว'] || r['รหัสประจำตัวนักเรียน'] || r['PersonID'] || '',
+          fullName: r['ชื่อ-นามสกุล'] || r['ชื่อ - นามสกุล'] || r['FullName'] || '',
+          roleType: r['ประเภท'] || (r['กลุ่มสาระการเรียนรู้'] ? 'ครู/บุคลากร' : (r['ชั้น/ห้องเรียน'] ? 'นักเรียน' : 'ทั่วไป')),
+          classOrDept: r['ชั้น/ห้องเรียน'] || r['ชั้น/ห้อง'] || r['ครูประจำชั้น / ประจำห้อง'] || '',
+          numberOrRank: r['เลขที่'] || r['อันดับ คศ.'] || r['ตำแหน่ง'] || '',
+          advisorOrGroup: r['ครูที่ปรึกษาประจำชั้น'] || r['ครูที่ปรึกษา'] || r['กลุ่มสาระการเรียนรู้'] || '',
+          phone: r['เบอร์โทร'] || r['Phone'] || ''
+        })).filter(x => x.fullName);
+
+        if (!mapped.length) return showToast('❌ ไม่พบคอลัมน์ "ชื่อ-นามสกุล" ในไฟล์');
+        setLoading(true, `กำลังนำเข้าข้อมูล ${mapped.length} รายชื่อ...`);
+        try {
+          const res = await callApi({ action: 'importBorrowers', records: mapped });
+          if (res.status === 'success') {
+            showToast(`✅ นำเข้าสำเร็จ ${res.count} รายชื่อ`);
+            await fetchAllData();
+          }
+        } finally {
+          setLoading(false);
+        }
+      };
+      reader.readAsBinaryString(file);
+    }
+
+    async function submitAnnouncement() {
+      const title = document.getElementById('annTitleInput').value.trim();
+      const content = document.getElementById('annContentInput').value.trim();
+      if (!title || !content) return showToast('กรุณากรอกหัวข้อและรายละเอียดประกาศ');
+      setLoading(true, 'กำลังโพสต์ประกาศ...');
+      try {
+        await callApi({ action: 'saveAnnouncement', title, content });
+        document.getElementById('annTitleInput').value = '';
+        document.getElementById('annContentInput').value = '';
+        showToast('✅ เผยแพร่สารสนเทศเรียบร้อย');
+        await fetchAllData();
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    async function saveServerSettings() {
+      const settings = {
+        activeSheetId: document.getElementById('cfgSheetId').value.trim(),
+        appTitle: document.getElementById('setAppTitle').value.trim(),
+        logoUrl: document.getElementById('setLogoUrl').value.trim(),
+        driveFolderName: document.getElementById('setDriveFolderName').value.trim(),
+        driveFolderId: document.getElementById('setDriveFolderId').value.trim()
+      };
+      const uPass = document.getElementById('setUserPass').value.trim();
+      const aPass = document.getElementById('setAdminPass').value.trim();
+      if (uPass) settings.userPassword = uPass;
+      if (aPass) settings.adminPassword = aPass;
+
+      setLoading(true, 'กำลังบันทึกการตั้งค่า...');
+      try {
+        await callApi({ action: 'updateSettings', settings });
+        showToast('✅ บันทึกการตั้งค่าเรียบร้อย');
+        await fetchAllData();
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    async function triggerBackupNow() {
+      setLoading(true, 'กำลังสำรองข้อมูลลง Google Drive...');
+      try {
+        const res = await callApi({ action: 'backupNow' });
+        if (res.status === 'success') {
+          showToast('📦 สำรองไฟล์: ' + res.backup.name);
+        }
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    async function loadBackupsList() {
+      setLoading(true, 'กำลังดึงรายการไฟล์สำรอง...');
+      try {
+        const res = await callApi({ action: 'listBackups' });
+        const box = document.getElementById('backupsListBox');
+        box.classList.remove('hidden');
+        if (!res.backups || !res.backups.length) {
+          box.innerHTML = `<p class="text-slate-400 text-center py-2">ยังไม่มีไฟล์สำรองใน Drive</p>`;
+          return;
+        }
+        box.innerHTML = res.backups.map(b => `
+          <div class="flex items-center justify-between gap-2 py-1 border-b border-slate-100">
+            <div class="min-w-0">
+              <p class="font-semibold truncate">${b.name}</p>
+              <p class="text-[10px] text-slate-400">${b.date}</p>
+            </div>
+            <button onclick="triggerRestore('${b.id}', '${b.name}')" class="px-2.5 py-1 rounded-lg bg-lavender-100 text-lavender-700 font-bold shrink-0">กู้คืน</button>
+          </div>
+        `).join('');
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    async function triggerRestore(fileId, fileName) {
+      const ok = await askConfirmation(`ยืนยันการกู้คืนข้อมูลจากไฟล์ "${fileName}" ใช่หรือไม่คะ? (ระบบจะสำรองข้อมูลปัจจุบันไว้ก่อน)`);
+      if (!ok) return;
+      setLoading(true, 'กำลังกู้คืนข้อมูล...');
+      try {
+        const res = await callApi({ action: 'restoreBackup', backupFileId: fileId });
+        showToast('♻️ ' + res.message);
+        await fetchAllData();
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    async function triggerDeleteTransactions() {
+      const mode = document.getElementById('deleteTxMode').value;
+      const beforeDate = document.getElementById('deleteBeforeDate').value;
+      if (mode === 'beforeDate' && !beforeDate) return showToast('กรุณาระบุวันที่');
+      const ok = await askConfirmation('ยืนยันการลบประวัติการยืม-คืนตามเงื่อนไขที่เลือกใช่หรือไม่คะ?');
+      if (!ok) return;
+
+      setLoading(true, 'กำลังลบข้อมูล...');
+      try {
+        const res = await callApi({ action: 'deleteTransactions', mode, beforeDate });
+        showToast(`🗑️ ลบประวัติเรียบร้อย ${res.deletedCount} รายการ`);
+        await fetchAllData();
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    function setLoading(show, text = 'กำลังดำเนินการ...') {
+      document.getElementById('loadingText').textContent = text;
+      document.getElementById('loadingOverlay').classList.toggle('hidden', !show);
+    }
+
+    function showToast(msg) {
+      const box = document.getElementById('toastBox');
+      box.textContent = msg;
+      box.classList.remove('hidden');
+      setTimeout(() => box.classList.add('hidden'), 3200);
+    }
+  </script>
+</body>
+</html>
